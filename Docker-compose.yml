@@ -6,7 +6,9 @@ services:
     container_name: rtls-api-express
     ports:
       - "3000:3000"
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       - PORT=3000
       - NODE_ENV=development
@@ -21,7 +23,9 @@ services:
     container_name: rtls-phoenix-ws
     ports:
       - "4000:4000"
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       - MIX_ENV=dev
       - PORT=4000
