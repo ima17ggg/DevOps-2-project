@@ -45,8 +45,14 @@ router.post('/registrar', asyncHandler(async (req, res) => {
   const { id_empleado } = req.body;
   validateRequired(req.body, ['id_empleado']);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
   const nowIso = new Date().toISOString();
+
+  const { data: empRow } = await supabase
+    .from('empleados')
+    .select('id_planta_destino')
+    .eq('id_empleado', id_empleado)
+    .maybeSingle();
 
   const { data: asistencia, error: findError } = await supabase
     .from('asistencias')
@@ -60,7 +66,14 @@ router.post('/registrar', asyncHandler(async (req, res) => {
   if (!asistencia) {
     const { data, error } = await supabase
       .from('asistencias')
-      .insert([{ id_empleado, fecha: today, hora_entrada: nowIso, qr_validado: true }])
+      .insert([{
+        id_empleado,
+        id_planta: empRow?.id_planta_destino ?? null,
+        fecha: today,
+        hora_entrada: nowIso,
+        qr_validado: true,
+        estatus: 'abierto',
+      }])
       .select()
       .single();
     if (error) throw error;
@@ -68,16 +81,20 @@ router.post('/registrar', asyncHandler(async (req, res) => {
   }
 
   if (asistencia.hora_entrada && !asistencia.hora_salida) {
+    const horas = Number(((new Date(nowIso) - new Date(asistencia.hora_entrada)) / 3600000).toFixed(2));
     const { data, error } = await supabase
       .from('asistencias')
-      .update({ hora_salida: nowIso })
+      .update({
+        hora_salida: nowIso,
+        horas_trabajadas: horas,
+        estatus: 'cerrado',
+      })
       .eq('id_asistencia', asistencia.id_asistencia)
       .select()
       .single();
     if (error) throw error;
 
-    const horas = (new Date(data.hora_salida) - new Date(data.hora_entrada)) / 3600000;
-    return res.json(successResponse({ tipo: 'salida', asistencia: data, horas_trabajadas: Number(horas.toFixed(2)) }));
+    return res.json(successResponse({ tipo: 'salida', asistencia: data, horas_trabajadas: horas }));
   }
 
   return res.status(409).json({ success: false, error: 'Ya se registró entrada y salida hoy para este empleado' });

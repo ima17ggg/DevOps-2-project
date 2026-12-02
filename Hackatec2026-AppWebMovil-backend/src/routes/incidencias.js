@@ -2,17 +2,25 @@ import express from 'express';
 import { supabase } from '../utils/supabase.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
+import { parseIncidentRecord } from '../utils/incidenciaMeta.js';
 
 const router = express.Router();
+
+function cleanRow(row) {
+  if (!row) return row;
+  const { _meta, ...clean } = parseIncidentRecord(row);
+  return clean;
+}
 
 router.get('/', asyncHandler(async (req, res) => {
   const { data, error } = await supabase
     .from('incidencias')
     .select('*')
+    .order('created_at', { ascending: false })
     .limit(100);
 
   if (error) throw error;
-  res.json(successResponse(data));
+  res.json(successResponse((data || []).map(cleanRow)));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
@@ -23,7 +31,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
     .single();
 
   if (error) throw error;
-  res.json(successResponse(data));
+  res.json(successResponse(cleanRow(data)));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

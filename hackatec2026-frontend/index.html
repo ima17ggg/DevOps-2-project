@@ -122,6 +122,70 @@
       .fill-icon .material-symbols-outlined {
         font-variation-settings: 'FILL' 1;
       }
+      dialog:modal {
+        overscroll-behavior: contain;
+      }
+      dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+        background: rgb(4 22 50 / 0.45);
+        backdrop-filter: blur(2px);
+      }
+      .report-table-wrapper {
+        overflow: auto;
+        max-inline-size: 100%;
+        max-block-size: min(520px, 75vh);
+        container-type: inline-size;
+      }
+      .report-table-wrapper table {
+        border-collapse: separate;
+        border-spacing: 0;
+      }
+      .report-table-wrapper thead {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+      }
+      .report-table-wrapper tbody th[scope="row"] {
+        position: sticky;
+        inset-inline-start: 0;
+        z-index: 1;
+        background: #ffffff;
+      }
+      .report-table-wrapper tbody tr:hover th[scope="row"] {
+        background: #f2f4f6;
+      }
+      @container (width < 640px) {
+        .report-table-wrapper table,
+        .report-table-wrapper thead,
+        .report-table-wrapper tbody,
+        .report-table-wrapper tr,
+        .report-table-wrapper th,
+        .report-table-wrapper td {
+          display: block;
+        }
+        .report-table-wrapper thead {
+          display: none;
+        }
+        .report-table-wrapper tbody tr {
+          margin-block-end: 0.75rem;
+          border: 1px solid #c5c6ce;
+          border-radius: 0.5rem;
+          overflow: hidden;
+        }
+        .report-table-wrapper tbody th[scope="row"] {
+          position: sticky;
+          inset-block-start: 0;
+          z-index: 2;
+          background: #eceef0;
+        }
+        .report-table-wrapper td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; color: #44474d; }
+        .report-table-wrapper td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; color: #44474d; }
+        .report-table-wrapper td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; color: #44474d; }
+        .report-table-wrapper td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; color: #44474d; }
+        .report-table-wrapper td:nth-child(6)::before { content: var(--label-6) ": "; font-weight: 600; color: #44474d; }
+        .report-table-wrapper td:nth-child(7)::before { content: var(--label-7) ": "; font-weight: 600; color: #44474d; }
+      }
     </style>
   </head>
   <body>

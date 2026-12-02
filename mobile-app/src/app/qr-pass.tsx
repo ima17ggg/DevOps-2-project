@@ -106,6 +106,13 @@ export default function QrPassScreen() {
             <Text style={styles.secondaryBtnText}>Actualizar QR del Día</Text>
           )}
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.absenceBtn}
+          onPress={() => router.push('/ausencias')}
+        >
+          <Text style={styles.absenceBtnText}>Solicitar Permiso / Reportar Ausencia</Text>
+        </TouchableOpacity>
       </View>
     </View>
   )
@@ -209,6 +216,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   secondaryBtnText: {
+    color: '#041632',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  absenceBtn: {
+    marginTop: 10,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    width: '100%',
+    alignItems: 'center',
+  },
+  absenceBtnText: {
     color: '#041632',
     fontWeight: '700',
     fontSize: 13,

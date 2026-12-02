@@ -247,6 +247,13 @@ export default function TrackerScreen() {
             <Text style={styles.btnText}>Detener Rastreo (Fin de Turno)</Text>
           </TouchableOpacity>
         )}
+
+        <TouchableOpacity
+          style={styles.btnAbsence}
+          onPress={() => router.push('/ausencias')}
+        >
+          <Text style={styles.btnAbsenceText}>Solicitar Permiso / Mis Ausencias</Text>
+        </TouchableOpacity>
       </View>
     </View>
   )
@@ -335,5 +342,18 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '800',
+  },
+  btnAbsence: {
+    marginTop: 10,
+    borderWidth: 1.5,
+    borderColor: '#041632',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  btnAbsenceText: {
+    color: '#041632',
+    fontSize: 13,
+    fontWeight: '700',
   },
 })

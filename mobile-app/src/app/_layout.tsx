@@ -16,6 +16,7 @@ export default function RootLayout() {
         <Stack.Screen name="login" options={{ title: 'Acceso Empleado RTLS' }} />
         <Stack.Screen name="qr-pass" options={{ title: 'Mi Pase QR' }} />
         <Stack.Screen name="tracker" options={{ title: 'Rastreo RTLS en Vivo' }} />
+        <Stack.Screen name="ausencias" options={{ title: 'Solicitar Ausencia' }} />
       </Stack>
     </>
   )
