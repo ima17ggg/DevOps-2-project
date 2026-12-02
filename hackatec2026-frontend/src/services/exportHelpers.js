@@ -1,15 +1,41 @@
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/browser';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable'; // Importar como función por defecto
 
+const toExcelCell = (rawValue) => {
+  if (rawValue === null || rawValue === undefined) {
+    return { type: String, value: '' };
+  }
+  if (typeof rawValue === 'number' && Number.isFinite(rawValue)) {
+    return { type: Number, value: rawValue };
+  }
+  if (typeof rawValue === 'boolean') {
+    return { type: Boolean, value: rawValue };
+  }
+  if (rawValue instanceof Date && !Number.isNaN(rawValue.getTime())) {
+    return { type: Date, value: rawValue, format: 'yyyy-mm-dd hh:mm:ss' };
+  }
+  return { type: String, value: String(rawValue) };
+};
+
 // Exportar a Excel (.xlsx)
-export const exportToExcel = (data, fileName = 'Reporte') => {
+export const exportToExcel = async (data, fileName = 'Reporte') => {
   if (!data || data.length === 0) return;
 
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Incidentes');
-  XLSX.writeFile(workbook, `${fileName}.xlsx`);
+  const headers = Object.keys(data[0]);
+  const headerRow = headers.map((header) => ({
+    type: String,
+    value: header,
+    fontWeight: 'bold',
+  }));
+
+  const dataRows = data.map((item) =>
+    headers.map((key) => toExcelCell(item[key]))
+  );
+
+  await writeXlsxFile([headerRow, ...dataRows], {
+    sheet: 'Incidentes',
+  }).toFile(`${fileName}.xlsx`);
 };
 
 // Exportar a PDF (.pdf)
