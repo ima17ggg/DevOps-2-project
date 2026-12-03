@@ -5,7 +5,7 @@ export function errorHandler(err, req, res, next) {
   const statusCode = err.statusCode || 500;
   let message = err.message || 'Internal server error';
 
-  // Handle Supabase-specific errors
+  // Handle PostgreSQL constraint & format errors
   if (err.code === '23505') {
     return res.status(409).json({
       success: false,
@@ -20,6 +20,24 @@ export function errorHandler(err, req, res, next) {
       success: false,
       data: null,
       error: 'Invalid reference - related record not found',
+      timestamp,
+    });
+  }
+
+  if (err.code === '23502') {
+    return res.status(400).json({
+      success: false,
+      data: null,
+      error: `Missing required field${err.column ? `: ${err.column}` : ''}`,
+      timestamp,
+    });
+  }
+
+  if (err.code === '22P02') {
+    return res.status(400).json({
+      success: false,
+      data: null,
+      error: 'Invalid parameter or identifier format',
       timestamp,
     });
   }

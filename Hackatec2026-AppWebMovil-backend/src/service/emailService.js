@@ -1,5 +1,4 @@
 import nodemailer from 'nodemailer';
-// importa tu cliente de supabase si lo necesitas aquí
 
 const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_HOST,

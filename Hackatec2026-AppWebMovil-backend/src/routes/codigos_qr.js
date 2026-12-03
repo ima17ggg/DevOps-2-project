@@ -1,40 +1,21 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne, insertRow, updateRow, notFoundError } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 
 const router = express.Router();
+const ALLOWED_COLS = ['id_planta', 'codigo', 'activo', 'created_at'];
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .select('*')
-    .limit(100);
-
-  if (error) throw error;
-  res.json(successResponse(data));
-}));
-
-router.get('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .select('*')
-    .eq('id_qr', req.params.id)
-    .single();
-
-  if (error) throw error;
+  const data = await query('SELECT * FROM public.codigos_qr ORDER BY id_qr DESC LIMIT 100');
   res.json(successResponse(data));
 }));
 
 router.get('/validate/:code', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .select('*')
-    .eq('codigo', req.params.code)
-    .eq('activo', true)
-    .single();
-
-  if (error && error.code !== 'PGRST116') throw error;
+  const data = await queryOne(
+    'SELECT * FROM public.codigos_qr WHERE codigo = $1 AND activo = true LIMIT 1',
+    [req.params.code]
+  );
 
   res.json(successResponse({
     valid: !!data,
@@ -42,38 +23,26 @@ router.get('/validate/:code', asyncHandler(async (req, res) => {
   }));
 }));
 
+router.get('/:id', asyncHandler(async (req, res) => {
+  const data = await queryOne('SELECT * FROM public.codigos_qr WHERE id_qr = $1', [req.params.id]);
+  if (!data) throw notFoundError('Código QR no encontrado');
+  res.json(successResponse(data));
+}));
+
 router.post('/', asyncHandler(async (req, res) => {
   validateRequired(req.body, ['id_planta', 'codigo']);
-
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .insert([req.body])
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await insertRow('codigos_qr', req.body, ALLOWED_COLS);
   res.status(201).json(successResponse(data));
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .update(req.body)
-    .eq('id_qr', req.params.id)
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await updateRow('codigos_qr', 'id_qr', req.params.id, req.body, ALLOWED_COLS);
+  if (!data) throw notFoundError('Código QR no encontrado');
   res.json(successResponse(data));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { error } = await supabase
-    .from('codigos_qr')
-    .delete()
-    .eq('id_qr', req.params.id);
-
-  if (error) throw error;
+  await query('DELETE FROM public.codigos_qr WHERE id_qr = $1', [req.params.id]);
   res.json(successResponse({ deleted: true }));
 }));
 

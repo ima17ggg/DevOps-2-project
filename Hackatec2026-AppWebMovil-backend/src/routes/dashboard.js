@@ -1,5 +1,5 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { successResponse } from '../utils/validation.js';
 
@@ -7,31 +7,25 @@ const router = express.Router();
 
 // Get employees assigned to a supervisor
 router.get('/supervisor/:supervisorId/employees', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('asignaciones_empleado')
-    .select(`
-      id_asignacion,
-      fecha_inicio,
-      fecha_fin,
-      activo,
-      empleados:id_empleado(
-        id_empleado,
-        nombre,
-        apellido_paterno,
-        apellido_materno,
-        rfc,
-        telefono,
-        foto_perfil
-      )
-    `)
-    .eq('id_supervisor', req.params.supervisorId)
-    .eq('activo', true);
+  const rows = await query(
+    `SELECT
+       a.fecha_inicio,
+       e.id_empleado,
+       e.nombre,
+       e.apellido_paterno,
+       e.apellido_materno,
+       e.rfc,
+       e.telefono,
+       e.foto_perfil
+     FROM public.asignaciones_empleado a
+     INNER JOIN public.empleados e ON e.id_empleado = a.id_empleado
+     WHERE a.id_supervisor = $1 AND a.activo = true`,
+    [req.params.supervisorId]
+  );
 
-  if (error) throw error;
-
-  const employees = data.map(a => ({
-    ...a.empleados,
-    assigned_since: a.fecha_inicio,
+  const employees = rows.map(({ fecha_inicio, ...emp }) => ({
+    ...emp,
+    assigned_since: fecha_inicio,
   }));
 
   res.json(successResponse(employees));
@@ -41,37 +35,47 @@ router.get('/supervisor/:supervisorId/employees', asyncHandler(async (req, res) 
 router.get('/supervisor/:supervisorId/attendance/today', asyncHandler(async (req, res) => {
   const today = new Date().toISOString().split('T')[0];
 
-  const { data: assignments, error: assignError } = await supabase
-    .from('asignaciones_empleado')
-    .select('id_empleado')
-    .eq('id_supervisor', req.params.supervisorId)
-    .eq('activo', true);
+  const assignments = await query(
+    'SELECT id_empleado FROM public.asignaciones_empleado WHERE id_supervisor = $1 AND activo = true',
+    [req.params.supervisorId]
+  );
 
-  if (assignError) throw assignError;
-
-  const employeeIds = assignments.map(a => a.id_empleado);
+  const employeeIds = assignments.map((a) => a.id_empleado).filter((id) => id != null);
 
   if (employeeIds.length === 0) {
     return res.json(successResponse([]));
   }
 
-  const { data: attendance, error: attendError } = await supabase
-    .from('asistencias')
-    .select(`
-      id_asistencia,
-      fecha,
-      hora_entrada,
-      hora_salida,
-      qr_validado,
-      horas_trabajadas,
-      estatus,
-      empleados:id_empleado(nombre, apellido_paterno),
-      plantas:id_planta(nombre_planta)
-    `)
-    .eq('fecha', today)
-    .in('id_empleado', employeeIds);
+  const rows = await query(
+    `SELECT
+       a.id_asistencia,
+       a.fecha,
+       a.hora_entrada,
+       a.hora_salida,
+       a.qr_validado,
+       a.horas_trabajadas,
+       a.estatus,
+       e.nombre AS emp_nombre,
+       e.apellido_paterno AS emp_apellido_paterno,
+       COALESCE(p.nombre_planta, p.nombre) AS planta_nombre
+     FROM public.asistencias a
+     LEFT JOIN public.empleados e ON e.id_empleado = a.id_empleado
+     LEFT JOIN public.plantas p ON p.id_planta = a.id_planta
+     WHERE a.fecha = $1 AND a.id_empleado = ANY($2::bigint[])`,
+    [today, employeeIds]
+  );
 
-  if (attendError) throw attendError;
+  const attendance = rows.map((row) => ({
+    id_asistencia: row.id_asistencia,
+    fecha: row.fecha,
+    hora_entrada: row.hora_entrada,
+    hora_salida: row.hora_salida,
+    qr_validado: row.qr_validado,
+    horas_trabajadas: row.horas_trabajadas,
+    estatus: row.estatus,
+    empleados: row.emp_nombre ? { nombre: row.emp_nombre, apellido_paterno: row.emp_apellido_paterno } : null,
+    plantas: row.planta_nombre ? { nombre_planta: row.planta_nombre } : null,
+  }));
 
   res.json(successResponse(attendance));
 }));
@@ -89,39 +93,34 @@ router.get('/supervisor/:supervisorId/attendance/range', asyncHandler(async (req
     });
   }
 
-  const { data: assignments } = await supabase
-    .from('asignaciones_empleado')
-    .select('id_empleado')
-    .eq('id_supervisor', req.params.supervisorId)
-    .eq('activo', true);
+  const assignments = await query(
+    'SELECT id_empleado FROM public.asignaciones_empleado WHERE id_supervisor = $1 AND activo = true',
+    [req.params.supervisorId]
+  );
 
-  const employeeIds = assignments.map(a => a.id_empleado);
+  const employeeIds = assignments.map((a) => a.id_empleado).filter((id) => id != null);
 
   if (employeeIds.length === 0) {
     return res.json(successResponse([]));
   }
 
-  const { data: attendance, error } = await supabase
-    .from('asistencias')
-    .select('*')
-    .gte('fecha', start_date)
-    .lte('fecha', end_date)
-    .in('id_empleado', employeeIds)
-    .order('fecha', { ascending: false });
-
-  if (error) throw error;
+  const attendance = await query(
+    `SELECT *
+     FROM public.asistencias
+     WHERE fecha >= $1 AND fecha <= $2 AND id_empleado = ANY($3::bigint[])
+     ORDER BY fecha DESC`,
+    [start_date, end_date, employeeIds]
+  );
 
   res.json(successResponse(attendance));
 }));
 
 // Get total hours worked by employee
 router.get('/employee/:employeeId/hours', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('asistencias')
-    .select('horas_trabajadas, fecha')
-    .eq('id_empleado', req.params.employeeId);
-
-  if (error) throw error;
+  const data = await query(
+    'SELECT horas_trabajadas, fecha FROM public.asistencias WHERE id_empleado = $1',
+    [req.params.employeeId]
+  );
 
   const totalHours = data.reduce((sum, a) => sum + (a.horas_trabajadas || 0), 0);
   const attendanceDays = data.length;
@@ -135,13 +134,10 @@ router.get('/employee/:employeeId/hours', asyncHandler(async (req, res) => {
 
 // Get employee incidents
 router.get('/employee/:employeeId/incidents', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('incidencias')
-    .select('*')
-    .eq('id_empleado', req.params.employeeId)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
+  const data = await query(
+    'SELECT * FROM public.incidencias WHERE id_empleado = $1 ORDER BY created_at DESC',
+    [req.params.employeeId]
+  );
 
   res.json(successResponse(data));
 }));
@@ -150,37 +146,43 @@ router.get('/employee/:employeeId/incidents', asyncHandler(async (req, res) => {
 router.get('/supervisor/:supervisorId/summary', asyncHandler(async (req, res) => {
   const today = new Date().toISOString().split('T')[0];
 
-  // Get employees
-  const { data: assignments } = await supabase
-    .from('asignaciones_empleado')
-    .select('id_empleado')
-    .eq('id_supervisor', req.params.supervisorId)
-    .eq('activo', true);
+  const assignments = await query(
+    'SELECT id_empleado FROM public.asignaciones_empleado WHERE id_supervisor = $1 AND activo = true',
+    [req.params.supervisorId]
+  );
 
-  const employeeIds = assignments.map(a => a.id_empleado);
+  const employeeIds = assignments.map((a) => a.id_empleado).filter((id) => id != null);
 
-  // Get today's attendance
-  const { data: todayAttendance } = await supabase
-    .from('asistencias')
-    .select('id_empleado, estatus')
-    .eq('fecha', today)
-    .in('id_empleado', employeeIds);
+  if (employeeIds.length === 0) {
+    return res.json(successResponse({
+      total_employees: 0,
+      present_today: 0,
+      absent_today: 0,
+      pending_qr_validations: 0,
+    }));
+  }
 
-  const presentToday = new Set(todayAttendance.map(a => a.id_empleado)).size;
+  const todayAttendance = await query(
+    `SELECT id_empleado, estatus
+     FROM public.asistencias
+     WHERE fecha = $1 AND id_empleado = ANY($2::bigint[])`,
+    [today, employeeIds]
+  );
 
-  // Get pending QR validations
-  const { data: pendingQR } = await supabase
-    .from('asistencias')
-    .select('count', { count: 'exact' })
-    .eq('fecha', today)
-    .eq('qr_validado', false)
-    .in('id_empleado', employeeIds);
+  const presentToday = new Set(todayAttendance.map((a) => a.id_empleado)).size;
+
+  const pendingRow = await queryOne(
+    `SELECT COUNT(*)::int AS count
+     FROM public.asistencias
+     WHERE fecha = $1 AND qr_validado = false AND id_empleado = ANY($2::bigint[])`,
+    [today, employeeIds]
+  );
 
   res.json(successResponse({
     total_employees: employeeIds.length,
     present_today: presentToday,
     absent_today: employeeIds.length - presentToday,
-    pending_qr_validations: pendingQR ? pendingQR[0].count : 0,
+    pending_qr_validations: pendingRow ? pendingRow.count : 0,
   }));
 }));
 

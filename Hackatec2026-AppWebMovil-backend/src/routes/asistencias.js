@@ -1,77 +1,56 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne, insertRow, updateRow, notFoundError } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 
 const router = express.Router();
+const ALLOWED_COLS = [
+  'id_empleado',
+  'id_planta',
+  'fecha',
+  'hora_entrada',
+  'hora_salida',
+  'lon_salida',
+  'qr_validado',
+  'horas_trabajadas',
+  'estatus',
+  'created_at',
+];
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('asistencias')
-    .select('*')
-    .limit(100);
-
-  if (error) throw error;
-  res.json(successResponse(data));
-}));
-
-router.get('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('asistencias')
-    .select('*')
-    .eq('id_asistencia', req.params.id)
-    .single();
-
-  if (error) throw error;
+  const data = await query('SELECT * FROM public.asistencias ORDER BY id_asistencia DESC LIMIT 100');
   res.json(successResponse(data));
 }));
 
 router.get('/employee/:employeeId/today', asyncHandler(async (req, res) => {
   const today = new Date().toISOString().split('T')[0];
-
-  const { data, error } = await supabase
-    .from('asistencias')
-    .select('*')
-    .eq('id_empleado', req.params.employeeId)
-    .eq('fecha', today)
-    .single();
-
-  if (error && error.code !== 'PGRST116') throw error;
+  const data = await queryOne(
+    'SELECT * FROM public.asistencias WHERE id_empleado = $1 AND fecha = $2 ORDER BY id_asistencia DESC LIMIT 1',
+    [req.params.employeeId, today]
+  );
   res.json(successResponse(data || null));
+}));
+
+router.get('/:id', asyncHandler(async (req, res) => {
+  const data = await queryOne('SELECT * FROM public.asistencias WHERE id_asistencia = $1', [req.params.id]);
+  if (!data) throw notFoundError('Asistencia no encontrada');
+  res.json(successResponse(data));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
   validateRequired(req.body, ['id_empleado', 'fecha']);
-
-  const { data, error } = await supabase
-    .from('asistencias')
-    .insert([req.body])
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await insertRow('asistencias', req.body, ALLOWED_COLS);
   res.status(201).json(successResponse(data));
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('asistencias')
-    .update(req.body)
-    .eq('id_asistencia', req.params.id)
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await updateRow('asistencias', 'id_asistencia', req.params.id, req.body, ALLOWED_COLS);
+  if (!data) throw notFoundError('Asistencia no encontrada');
   res.json(successResponse(data));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { error } = await supabase
-    .from('asistencias')
-    .delete()
-    .eq('id_asistencia', req.params.id);
-
-  if (error) throw error;
+  await query('DELETE FROM public.asistencias WHERE id_asistencia = $1', [req.params.id]);
   res.json(successResponse({ deleted: true }));
 }));
 

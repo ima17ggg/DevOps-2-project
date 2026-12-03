@@ -4,6 +4,8 @@ import cors from 'cors';
 import { authenticateJWT } from './middleware/auth.js';
 import { errorHandler, asyncHandler } from './middleware/errors.js';
 import { startQrScheduler } from './utils/qrScheduler.js';
+import { queryOne } from './utils/db.js';
+import { ensureSeedData } from './utils/initDb.js';
 
 // Route imports
 import usuariosRouter from './routes/usuarios.js';
@@ -39,9 +41,10 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Health check
 app.get('/health', asyncHandler(async (req, res) => {
+  await queryOne('SELECT 1 AS ok');
   res.json({
     success: true,
-    data: { status: 'healthy' },
+    data: { status: 'healthy', database: 'postgresql' },
     error: null,
     timestamp: new Date().toISOString(),
   });
@@ -85,7 +88,8 @@ app.use((req, res) => {
 // Global error handler
 app.use(errorHandler);
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`🚀 Server running on port ${PORT}`);
+  await ensureSeedData();
   startQrScheduler();
 });

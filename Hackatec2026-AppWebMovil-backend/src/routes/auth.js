@@ -1,7 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { authenticateJWT } from '../middleware/auth.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
@@ -29,14 +29,14 @@ router.post('/login', asyncHandler(async (req, res) => {
 
   validateRequired({ email: emailLower, password }, ['email', 'password']);
 
-  // Buscar usuario en tabla usuarios
-  const { data: user, error: dbError } = await supabase
-    .from('usuarios')
-    .select('id_usuario, email, "Password", activo, id_rol')
-    .eq('email', emailLower)
-    .maybeSingle();
-
-  if (dbError) {
+  let user;
+  try {
+    user = await queryOne(
+      'SELECT id_usuario, email, "Password", activo, id_rol FROM public.usuarios WHERE LOWER(email) = $1 LIMIT 1',
+      [emailLower]
+    );
+  } catch (dbErr) {
+    console.error('[Auth] Error consultando usuario:', dbErr.message);
     return res.status(500).json({
       success: false,
       data: null,
@@ -76,10 +76,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   }
 
   // Actualizar último acceso
-  await supabase
-    .from('usuarios')
-    .update({ ultimo_acceso: new Date().toISOString() })
-    .eq('id_usuario', user.id_usuario);
+  await query('UPDATE public.usuarios SET ultimo_acceso = NOW() WHERE id_usuario = $1', [user.id_usuario]);
 
   // Generar JWT token
   const token = jwt.sign(
@@ -112,29 +109,33 @@ router.post('/employee-login', asyncHandler(async (req, res) => {
   const cleanId = String(identifier).trim();
   const isNumeric = /^\d+$/.test(cleanId);
 
-  let query = supabase
-    .from('empleados')
-    .select(`
-      id_empleado,
-      nombre,
-      apellido_paterno,
-      apellido_materno,
-      id_externo,
-      qr_code,
-      Is_active,
-      roles ( nombre ),
-      plantas!empleados_id_planta_destino_fkey ( id_planta, nombre_planta, latitud, longitud, radio_metros )
-    `);
+  const whereClause = isNumeric ? 'e.id_empleado = $1' : 'e.id_externo = $1';
+  const param = isNumeric ? Number(cleanId) : cleanId;
 
-  if (isNumeric) {
-    query = query.eq('id_empleado', Number(cleanId));
-  } else {
-    query = query.eq('id_externo', cleanId);
-  }
+  const empleado = await queryOne(
+    `SELECT
+       e.id_empleado,
+       e.nombre,
+       e.apellido_paterno,
+       e.apellido_materno,
+       e.id_externo,
+       e.qr_code,
+       e."Is_active",
+       r.nombre AS rol_nombre,
+       p.id_planta AS p_id_planta,
+       p.nombre_planta AS p_nombre_planta,
+       p.nombre AS p_nombre,
+       p.latitud AS p_latitud,
+       p.longitud AS p_longitud,
+       p.radio_metros AS p_radio_metros
+     FROM public.empleados e
+     LEFT JOIN public.roles r ON r.id_rol = e.id_rol
+     LEFT JOIN public.plantas p ON p.id_planta = e.id_planta_destino
+     WHERE ${whereClause}
+     LIMIT 1`,
+    [param]
+  );
 
-  const { data: empleado, error } = await query.maybeSingle();
-
-  if (error) throw error;
   if (!empleado) {
     return res.status(404).json({
       success: false,
@@ -159,7 +160,8 @@ router.post('/employee-login', asyncHandler(async (req, res) => {
 
   const qrImage = currentQr ? await QRCode.toDataURL(currentQr, { width: 512, margin: 2 }) : null;
   const fullName = [empleado.nombre, empleado.apellido_paterno, empleado.apellido_materno].filter(Boolean).join(' ');
-  const roleName = empleado.roles?.nombre || 'Empleado';
+  const roleName = empleado.rol_nombre || 'Empleado';
+  const plantName = empleado.p_nombre_planta || empleado.p_nombre || 'Planta Central';
 
   const token = jwt.sign(
     {
@@ -178,12 +180,12 @@ router.post('/employee-login', asyncHandler(async (req, res) => {
       id_externo: empleado.id_externo || `EMP-${empleado.id_empleado}`,
       name: fullName,
       role: roleName,
-      plant: empleado.plantas?.nombre_planta || 'Planta Central',
-      plant_coords: empleado.plantas
+      plant: plantName,
+      plant_coords: empleado.p_id_planta != null
         ? {
-            lat: empleado.plantas.latitud,
-            lng: empleado.plantas.longitud,
-            radius: empleado.plantas.radio_metros || 150,
+            lat: empleado.p_latitud,
+            lng: empleado.p_longitud,
+            radius: empleado.p_radio_metros || 150,
           }
         : null,
       qr_code: currentQr,

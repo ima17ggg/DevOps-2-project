@@ -1,29 +1,20 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne, insertRow, updateRow, notFoundError } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 import { sendIncidentNotification } from '../service/emailService.js';
 
 const router = express.Router();
+const ALLOWED_COLS = ['id_usuario', 'titulo', 'mensaje', 'leida', 'created_at'];
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('notificaciones')
-    .select('*')
-    .limit(100);
-
-  if (error) throw error;
+  const data = await query('SELECT * FROM public.notificaciones ORDER BY id_notificacion DESC LIMIT 100');
   res.json(successResponse(data));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('notificaciones')
-    .select('*')
-    .eq('id_notificacion', req.params.id)
-    .single();
-
-  if (error) throw error;
+  const data = await queryOne('SELECT * FROM public.notificaciones WHERE id_notificacion = $1', [req.params.id]);
+  if (!data) throw notFoundError('Notificación no encontrada');
   res.json(successResponse(data));
 }));
 
@@ -32,16 +23,8 @@ router.post('/', asyncHandler(async (req, res) => {
   validateRequired(req.body, ['id_usuario', 'titulo']);
 
   const { emailsTo, incidentDetails, ...notificationData } = req.body;
+  const data = await insertRow('notificaciones', notificationData, ALLOWED_COLS);
 
-  const { data, error } = await supabase
-    .from('notificaciones')
-    .insert([notificationData])
-    .select()
-    .single();
-
-  if (error) throw error;
-
-  // Si la petición incluye destinatarios y detalles, se dispara el correo
   if (emailsTo && emailsTo.length > 0) {
     try {
       await sendIncidentNotification({
@@ -78,24 +61,13 @@ router.post('/enviar-correo', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('notificaciones')
-    .update(req.body)
-    .eq('id_notificacion', req.params.id)
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await updateRow('notificaciones', 'id_notificacion', req.params.id, req.body, ALLOWED_COLS);
+  if (!data) throw notFoundError('Notificación no encontrada');
   res.json(successResponse(data));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { error } = await supabase
-    .from('notificaciones')
-    .delete()
-    .eq('id_notificacion', req.params.id);
-
-  if (error) throw error;
+  await query('DELETE FROM public.notificaciones WHERE id_notificacion = $1', [req.params.id]);
   res.json(successResponse({ deleted: true }));
 }));
 

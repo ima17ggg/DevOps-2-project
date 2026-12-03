@@ -1,6 +1,6 @@
 import express from 'express';
 import QRCode from 'qrcode';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 import { authenticateJWT } from '../middleware/auth.js';
@@ -12,23 +12,13 @@ router.post('/generate', authenticateJWT, asyncHandler(async (req, res) => {
   const { id_planta } = req.body;
   validateRequired(req.body, ['id_planta']);
 
-  // Create unique QR code
   const qrCode = `plant_${id_planta}_${Date.now()}`;
 
-  // Save to database
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .insert([{
-      id_planta,
-      codigo: qrCode,
-      activo: true,
-    }])
-    .select()
-    .single();
+  const data = await queryOne(
+    'INSERT INTO public.codigos_qr (id_planta, codigo, activo) VALUES ($1, $2, true) RETURNING *',
+    [id_planta, qrCode]
+  );
 
-  if (error) throw error;
-
-  // Generate QR image
   const qrImage = await QRCode.toDataURL(qrCode);
 
   res.json(successResponse({
@@ -44,15 +34,12 @@ router.post('/validate', authenticateJWT, asyncHandler(async (req, res) => {
   const { code, id_planta } = req.body;
   validateRequired(req.body, ['code']);
 
-  const { data, error } = await supabase
-    .from('codigos_qr')
-    .select('*')
-    .eq('codigo', code)
-    .eq('activo', true);
+  const data = await query(
+    'SELECT * FROM public.codigos_qr WHERE codigo = $1 AND activo = true',
+    [code]
+  );
 
-  if (error) throw error;
-
-  const isValid = data.length > 0 && (!id_planta || data[0].id_planta === id_planta);
+  const isValid = data.length > 0 && (!id_planta || Number(data[0].id_planta) === Number(id_planta));
 
   res.json(successResponse({
     valid: isValid,

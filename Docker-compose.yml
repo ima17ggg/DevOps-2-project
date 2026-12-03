@@ -1,4 +1,29 @@
 services:
+  postgres:
+    build:
+      context: ./database
+      dockerfile: Dockerfile
+    container_name: rtls-postgres
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-hackatec}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema_postgresql.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed_postgresql.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-hackatec}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   api-express:
     build:
       context: ./Hackatec2026-AppWebMovil-backend
@@ -12,8 +37,17 @@ services:
     environment:
       - PORT=3000
       - NODE_ENV=development
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-hackatec}
+      - PGHOST=postgres
+      - PGPORT=5432
+      - PGUSER=${POSTGRES_USER:-postgres}
+      - PGPASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - PGDATABASE=${POSTGRES_DB:-hackatec}
     volumes:
       - ./Hackatec2026-AppWebMovil-backend/src:/app/src
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   rtls-phoenix:
@@ -29,9 +63,13 @@ services:
     environment:
       - MIX_ENV=dev
       - PORT=4000
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-hackatec}
     volumes:
       - ./rtls-phoenix/lib:/app/lib
       - ./rtls-phoenix/config:/app/config
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -53,3 +91,6 @@ services:
       - api-express
       - rtls-phoenix
     restart: unless-stopped
+
+volumes:
+  postgres_data:

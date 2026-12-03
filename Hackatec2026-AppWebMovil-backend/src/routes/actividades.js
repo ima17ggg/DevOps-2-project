@@ -1,63 +1,36 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne, insertRow, updateRow, notFoundError } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 
 const router = express.Router();
+const ALLOWED_COLS = ['id_asistencia', 'descripcion', 'inicio', 'fin', 'comentarios', 'created_at'];
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('actividades')
-    .select('*')
-    .limit(100);
-
-  if (error) throw error;
+  const data = await query('SELECT * FROM public.actividades ORDER BY id_actividad DESC LIMIT 100');
   res.json(successResponse(data));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('actividades')
-    .select('*')
-    .eq('id_actividad', req.params.id)
-    .single();
-
-  if (error) throw error;
+  const data = await queryOne('SELECT * FROM public.actividades WHERE id_actividad = $1', [req.params.id]);
+  if (!data) throw notFoundError('Actividad no encontrada');
   res.json(successResponse(data));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
   validateRequired(req.body, ['id_asistencia', 'descripcion']);
-
-  const { data, error } = await supabase
-    .from('actividades')
-    .insert([req.body])
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await insertRow('actividades', req.body, ALLOWED_COLS);
   res.status(201).json(successResponse(data));
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const { data, error } = await supabase
-    .from('actividades')
-    .update(req.body)
-    .eq('id_actividad', req.params.id)
-    .select()
-    .single();
-
-  if (error) throw error;
+  const data = await updateRow('actividades', 'id_actividad', req.params.id, req.body, ALLOWED_COLS);
+  if (!data) throw notFoundError('Actividad no encontrada');
   res.json(successResponse(data));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { error } = await supabase
-    .from('actividades')
-    .delete()
-    .eq('id_actividad', req.params.id);
-
-  if (error) throw error;
+  await query('DELETE FROM public.actividades WHERE id_actividad = $1', [req.params.id]);
   res.json(successResponse({ deleted: true }));
 }));
 

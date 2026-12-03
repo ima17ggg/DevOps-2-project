@@ -1,5 +1,5 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { queryOne } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, validateCoordinates, successResponse } from '../utils/validation.js';
 import { calculateDistance, isWithinRadius } from '../utils/gps.js';
@@ -13,14 +13,12 @@ router.post('/validate-location', asyncHandler(async (req, res) => {
   validateRequired(req.body, ['employee_lat', 'employee_lon', 'id_planta']);
   validateCoordinates(employee_lat, employee_lon);
 
-  // Get plant location and radius
-  const { data: plant, error: plantError } = await supabase
-    .from('plantas')
-    .select('latitud, longitud, radio_metros')
-    .eq('id_planta', id_planta)
-    .single();
+  const plant = await queryOne(
+    'SELECT latitud, longitud, radio_metros FROM public.plantas WHERE id_planta = $1',
+    [id_planta]
+  );
 
-  if (plantError || !plant) {
+  if (!plant) {
     return res.status(404).json({
       success: false,
       data: null,

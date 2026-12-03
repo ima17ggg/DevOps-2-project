@@ -25,7 +25,7 @@ defmodule Rtls.MixProject do
       {:bandit, "~> 1.5"},
       {:jason, "~> 1.4"},
       {:joken, "~> 2.6"},
-      {:req, "~> 0.5"},
+      {:postgrex, "~> 0.19"},
       {:cors_plug, "~> 3.0"}
     ]
   end

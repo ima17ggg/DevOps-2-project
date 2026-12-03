@@ -4,7 +4,12 @@ defmodule Rtls.Application do
 
   @impl true
   def start(_type, _args) do
+    postgres_opts =
+      Application.get_env(:rtls, :postgres_opts, [])
+      |> Keyword.put(:name, Rtls.DB)
+
     children = [
+      {Postgrex, postgres_opts},
       {Phoenix.PubSub, name: Rtls.PubSub},
       RtlsWeb.Presence,
       Rtls.LocationBuffer,

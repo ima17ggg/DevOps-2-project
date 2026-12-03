@@ -1,4 +1,4 @@
-import { supabase } from "../utils/supabase.js";
+import { query, queryOne } from '../utils/db.js';
 
 export async function saveLocation(employeeId, lat, lng, extra = {}) {
   const idStr = String(employeeId).trim();
@@ -8,63 +8,98 @@ export async function saveLocation(employeeId, lat, lng, extra = {}) {
 
   if (!empName || !empRole) {
     const isNumeric = /^\d+$/.test(idStr);
-    let query = supabase
-      .from('empleados')
-      .select('id_empleado, id_externo, nombre, apellido_paterno, roles ( nombre ), plantas!empleados_id_planta_destino_fkey ( nombre_planta )');
-    query = isNumeric ? query.eq('id_empleado', Number(idStr)) : query.eq('id_externo', idStr);
-    const { data: emp } = await query.maybeSingle();
+    const whereClause = isNumeric ? 'e.id_empleado = $1' : 'e.id_externo = $1';
+    const param = isNumeric ? Number(idStr) : idStr;
+
+    const emp = await queryOne(
+      `SELECT
+         e.id_empleado,
+         e.id_externo,
+         e.nombre,
+         e.apellido_paterno,
+         r.nombre AS rol_nombre,
+         COALESCE(p.nombre_planta, p.nombre) AS planta_nombre
+       FROM public.empleados e
+       LEFT JOIN public.roles r ON r.id_rol = e.id_rol
+       LEFT JOIN public.plantas p ON p.id_planta = e.id_planta_destino
+       WHERE ${whereClause}
+       LIMIT 1`,
+      [param]
+    );
+
     if (emp) {
       empName = empName || [emp.nombre, emp.apellido_paterno].filter(Boolean).join(' ');
-      empRole = empRole || emp.roles?.nombre || 'Empleado';
-      plantName = plantName ?? emp.plantas?.nombre_planta ?? null;
+      empRole = empRole || emp.rol_nombre || 'Empleado';
+      plantName = plantName ?? emp.planta_nombre ?? null;
     }
   }
 
-  const payload = {
-    id_externo: idStr,
-    lat,
-    lng,
-    updated_at: new Date().toISOString(),
-    ...(empName ? { name: empName } : {}),
-    ...(empRole ? { role: empRole } : {}),
-    ...(extra.inside_geofence !== undefined ? { inside_geofence: extra.inside_geofence } : {}),
-    ...(plantName !== undefined ? { nombre_planta: plantName } : {}),
-  };
+  const finalName = empName || `Empleado #${idStr}`;
+  const finalRole = empRole || 'Empleado';
+  const insideGeofence = extra.inside_geofence !== undefined ? Boolean(extra.inside_geofence) : null;
 
-  const { data, error } = await supabase
-    .from('locations')
-    .upsert(payload, { onConflict: 'id_externo' })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
+  return queryOne(
+    `INSERT INTO public.locations
+       (id_externo, name, role, lat, lng, updated_at, inside_geofence, nombre_planta)
+     VALUES ($1, $2, $3, $4, $5, NOW(), COALESCE($6, true), $7)
+     ON CONFLICT (id_externo) DO UPDATE SET
+       lat = EXCLUDED.lat,
+       lng = EXCLUDED.lng,
+       updated_at = NOW(),
+       name = COALESCE($8, public.locations.name),
+       role = COALESCE($9, public.locations.role),
+       inside_geofence = COALESCE($6, public.locations.inside_geofence),
+       nombre_planta = COALESCE($7, public.locations.nombre_planta)
+     RETURNING *`,
+    [
+      idStr,
+      finalName,
+      finalRole,
+      lat,
+      lng,
+      insideGeofence,
+      plantName ?? null,
+      empName || null,
+      empRole || null,
+    ]
+  );
 }
 
 export async function getLocations() {
-  const [locRes, empRes] = await Promise.all([
-    supabase
-      .from('locations')
-      .select('id_externo, name, role, lat, lng, updated_at, inside_geofence, nombre_planta'),
-    supabase
-      .from('empleados')
-      .select('id_empleado, id_externo, nombre, apellido_paterno, roles ( nombre )'),
+  const [locations, empleadosRaw] = await Promise.all([
+    query(
+      'SELECT id_externo, name, role, lat, lng, updated_at, inside_geofence, nombre_planta FROM public.locations'
+    ),
+    query(
+      `SELECT
+         e.id_empleado,
+         e.id_externo,
+         e.nombre,
+         e.apellido_paterno,
+         r.nombre AS rol_nombre
+       FROM public.empleados e
+       LEFT JOIN public.roles r ON r.id_rol = e.id_rol`
+    ),
   ]);
 
-  if (locRes.error) throw locRes.error;
-
-  const empleados = empRes.data || [];
   const empById = new Map();
   const empByExterno = new Map();
 
-  for (const emp of empleados) {
+  for (const row of empleadosRaw) {
+    const emp = {
+      id_empleado: row.id_empleado,
+      id_externo: row.id_externo,
+      nombre: row.nombre,
+      apellido_paterno: row.apellido_paterno,
+      roles: row.rol_nombre ? { nombre: row.rol_nombre } : null,
+    };
     empById.set(String(emp.id_empleado), emp);
     if (emp.id_externo) {
       empByExterno.set(String(emp.id_externo), emp);
     }
   }
 
-  return (locRes.data || []).map((loc) => {
+  return (locations || []).map((loc) => {
     const key = String(loc.id_externo);
     const emp = empById.get(key) || empByExterno.get(key) || null;
     const fullName =

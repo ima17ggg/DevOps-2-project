@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
-import { supabase } from './supabase.js';
+import crypto from 'crypto';
+import { queryOne } from './db.js';
 
 const ID_ROL_DEFAULT = 1;
 
@@ -213,38 +214,31 @@ export async function importEmployeesFromRows(
         continue;
       }
 
-      // Insertar empleado
-      const empleadoData = {
-        nombre: fila.nombre,
-        apellido_paterno:
-          fila.apellido_paterno || '',
-        apellido_materno:
-          fila.apellido_materno || '',
-        telefono:
-          fila.telefono || '',
-        rfc: fila.rfc,
-        fecha_ingreso: fechaIngreso,
-        id_rol:
-          fila.id_rol || ID_ROL_DEFAULT,
-        id_planta_destino:
-          fila.id_planta_destino || null,
-        id_externo:
-          fila.codigo_empleado || null,
-      };
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+      const qrCode = `EMP-${crypto.randomUUID()}-${today}`;
 
-      const {
-        data: empleado,
-        error: errEmp,
-      } = await supabase
-        .from('empleados')
-        .insert([empleadoData])
-        .select()
-        .single();
-
-      if (errEmp) {
-        throw new Error(
-          `Empleado: ${errEmp.message}`
+      let empleado;
+      try {
+        empleado = await queryOne(
+          `INSERT INTO public.empleados
+             (nombre, apellido_paterno, apellido_materno, telefono, rfc, fecha_ingreso, id_rol, id_planta_destino, id_externo, qr_code)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           RETURNING *`,
+          [
+            fila.nombre,
+            fila.apellido_paterno || '',
+            fila.apellido_materno || '',
+            fila.telefono || '',
+            fila.rfc,
+            fechaIngreso,
+            fila.id_rol || ID_ROL_DEFAULT,
+            fila.id_planta_destino || null,
+            fila.codigo_empleado || null,
+            qrCode,
+          ]
         );
+      } catch (errEmp) {
+        throw new Error(`Empleado: ${errEmp.message}`);
       }
 
       results.success.push({

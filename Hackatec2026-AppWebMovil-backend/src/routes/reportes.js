@@ -1,5 +1,5 @@
 import express from 'express';
-import { supabase } from '../utils/supabase.js';
+import { query, queryOne } from '../utils/db.js';
 import { asyncHandler } from '../middleware/errors.js';
 import { validateRequired, successResponse } from '../utils/validation.js';
 import {
@@ -254,38 +254,30 @@ function formatIncidentForOutput(rawIncident, employeeById, plantById) {
 async function loadReportData({ startDate, endDate, limit }) {
   const today = getTodayMx();
 
-  const [
-    { data: incidencias, error: incidenciasError },
-    { data: asistencias, error: asistenciasError },
-    { data: empleados, error: empleadosError },
-    { data: plantas, error: plantasError },
-  ] = await Promise.all([
-    supabase
-      .from('incidencias')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(limit),
-    supabase
-      .from('asistencias')
-      .select('*')
-      .order('fecha', { ascending: false })
-      .limit(limit),
-    supabase
-      .from('empleados')
-      .select(
-        'id_empleado, nombre, apellido_paterno, apellido_materno, id_externo, id_planta_destino, "Is_active", roles ( nombre )'
-      )
-      .limit(1000),
-    supabase
-      .from('plantas')
-      .select('id_planta, nombre_planta, nombre, ubicacion')
-      .limit(1000),
+  const [incidencias, asistencias, empleadosRaw, plantas] = await Promise.all([
+    query('SELECT * FROM public.incidencias ORDER BY created_at DESC LIMIT $1', [limit]),
+    query('SELECT * FROM public.asistencias ORDER BY fecha DESC LIMIT $1', [limit]),
+    query(
+      `SELECT
+         e.id_empleado,
+         e.nombre,
+         e.apellido_paterno,
+         e.apellido_materno,
+         e.id_externo,
+         e.id_planta_destino,
+         e."Is_active",
+         r.nombre AS rol_nombre
+       FROM public.empleados e
+       LEFT JOIN public.roles r ON r.id_rol = e.id_rol
+       LIMIT 1000`
+    ),
+    query('SELECT id_planta, nombre_planta, nombre, ubicacion FROM public.plantas LIMIT 1000'),
   ]);
 
-  if (incidenciasError) throw incidenciasError;
-  if (asistenciasError) throw asistenciasError;
-  if (empleadosError) throw empleadosError;
-  if (plantasError) throw plantasError;
+  const empleados = (empleadosRaw || []).map(({ rol_nombre, ...emp }) => ({
+    ...emp,
+    roles: rol_nombre ? { nombre: rol_nombre } : null,
+  }));
 
   const employeeById = indexBy(empleados, 'id_empleado');
   const plantById = indexBy(plantas, 'id_planta');
@@ -489,14 +481,10 @@ router.get('/mis-ausencias', asyncHandler(async (req, res) => {
     });
   }
 
-  const { data, error } = await supabase
-    .from('incidencias')
-    .select('*')
-    .eq('id_empleado', employeeId)
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  if (error) throw error;
+  const data = await query(
+    'SELECT * FROM public.incidencias WHERE id_empleado = $1 ORDER BY created_at DESC LIMIT 100',
+    [employeeId]
+  );
 
   const parsed = (data || []).map((row) => {
     const item = parseIncidentRecord(row);
@@ -533,14 +521,10 @@ router.post('/solicitud-ausencia', asyncHandler(async (req, res) => {
   }
 
   // Verificar si ya existe una solicitud pendiente para la misma fecha
-  const { data: existingRows, error: checkError } = await supabase
-    .from('incidencias')
-    .select('*')
-    .eq('id_empleado', resolvedEmployeeId)
-    .order('created_at', { ascending: false })
-    .limit(30);
-
-  if (checkError) throw checkError;
+  const existingRows = await query(
+    'SELECT * FROM public.incidencias WHERE id_empleado = $1 ORDER BY created_at DESC LIMIT 30',
+    [resolvedEmployeeId]
+  );
 
   const duplicatePending = (existingRows || [])
     .map(parseIncidentRecord)
@@ -570,19 +554,12 @@ router.post('/solicitud-ausencia', asyncHandler(async (req, res) => {
     }
   );
 
-  const { data: created, error: insertError } = await supabase
-    .from('incidencias')
-    .insert([
-      {
-        id_empleado: resolvedEmployeeId,
-        tipo: 'Solicitud de Ausencia',
-        descripcion: encodedDescription,
-      },
-    ])
-    .select()
-    .single();
-
-  if (insertError) throw insertError;
+  const created = await queryOne(
+    `INSERT INTO public.incidencias (id_empleado, tipo, descripcion)
+     VALUES ($1, 'Solicitud de Ausencia', $2)
+     RETURNING *`,
+    [resolvedEmployeeId, encodedDescription]
+  );
 
   const { _meta, ...cleanCreated } = parseIncidentRecord(created);
   res.status(201).json(
@@ -621,19 +598,12 @@ router.post('/falta', asyncHandler(async (req, res) => {
     }
   );
 
-  const { data: created, error: insertError } = await supabase
-    .from('incidencias')
-    .insert([
-      {
-        id_empleado: empIdNum,
-        tipo: 'Falta a Turno',
-        descripcion: encodedDescription,
-      },
-    ])
-    .select()
-    .single();
-
-  if (insertError) throw insertError;
+  const created = await queryOne(
+    `INSERT INTO public.incidencias (id_empleado, tipo, descripcion)
+     VALUES ($1, 'Falta a Turno', $2)
+     RETURNING *`,
+    [empIdNum, encodedDescription]
+  );
 
   const { _meta, ...cleanCreated } = parseIncidentRecord(created);
   res.status(201).json(
@@ -659,13 +629,11 @@ router.patch('/incidencias/:id/estado', asyncHandler(async (req, res) => {
     });
   }
 
-  const { data: existing, error: fetchError } = await supabase
-    .from('incidencias')
-    .select('*')
-    .eq('id_incidencia', incidentId)
-    .maybeSingle();
+  const existing = await queryOne(
+    'SELECT * FROM public.incidencias WHERE id_incidencia = $1',
+    [incidentId]
+  );
 
-  if (fetchError) throw fetchError;
   if (!existing) {
     return res.status(404).json({
       success: false,
@@ -689,14 +657,10 @@ router.patch('/incidencias/:id/estado', asyncHandler(async (req, res) => {
     resuelto_en: new Date().toISOString(),
   });
 
-  const { data: updated, error: updateError } = await supabase
-    .from('incidencias')
-    .update({ descripcion: updatedDescription })
-    .eq('id_incidencia', incidentId)
-    .select()
-    .single();
-
-  if (updateError) throw updateError;
+  const updated = await queryOne(
+    'UPDATE public.incidencias SET descripcion = $1 WHERE id_incidencia = $2 RETURNING *',
+    [updatedDescription, incidentId]
+  );
 
   const { _meta, ...cleanUpdated } = parseIncidentRecord(updated);
   res.json(

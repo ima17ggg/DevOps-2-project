@@ -1,7 +1,7 @@
 defmodule Rtls.LocationBuffer do
   @moduledoc """
   GenServer que mantiene la última posición de cada empleado en memoria (acceso O(1))
-  y sincroniza en lote con Supabase cada 10 segundos para no saturar PostgreSQL.
+  y sincroniza en lote con PostgreSQL cada 10 segundos para optimizar escrituras.
   """
   use GenServer
   require Logger
@@ -87,16 +87,18 @@ defmodule Rtls.LocationBuffer do
         |> Enum.map(fn item ->
           %{
             id_externo: to_string(item.employee_id),
-            name: Map.get(item, :name, "Empleado"),
-            role: Map.get(item, :role, "Empleado"),
+            name: Map.get(item, :name, "Empleado") || "Empleado",
+            role: Map.get(item, :role, "Empleado") || "Empleado",
             lat: item.lat,
             lng: item.lng,
             inside_geofence: Map.get(item, :inside_geofence, true),
-            updated_at: item.updated_at
+            updated_at: Map.get(item, :updated_at)
           }
         end)
 
-      Task.start(fn -> flush_to_supabase(rows) end)
+      if rows != [] do
+        Task.start(fn -> flush_to_postgres(rows) end)
+      end
     end
 
     schedule_flush()
@@ -107,30 +109,59 @@ defmodule Rtls.LocationBuffer do
     Process.send_after(self(), :flush, @flush_interval_ms)
   end
 
-  defp flush_to_supabase(rows) do
-    supabase_url = Application.get_env(:rtls, :supabase_url)
-    supabase_key = Application.get_env(:rtls, :supabase_key)
+  defp flush_to_postgres(rows) do
+    unique_rows = Enum.uniq_by(rows, & &1.id_externo)
 
-    if is_binary(supabase_url) and is_binary(supabase_key) do
-      url = "#{supabase_url}/rest/v1/locations?on_conflict=id_externo"
+    {placeholders, params} =
+      unique_rows
+      |> Enum.with_index()
+      |> Enum.map_reduce([], fn {row, idx}, acc ->
+        base = idx * 7
+        tuple_sql =
+          "($#{base + 1}, $#{base + 2}, $#{base + 3}, $#{base + 4}, $#{base + 5}, $#{base + 6}, $#{base + 7})"
 
-      case Req.post(url,
-             json: rows,
-             headers: [
-               {"apikey", supabase_key},
-               {"Authorization", "Bearer #{supabase_key}"},
-               {"Prefer", "resolution=merge-duplicates"}
-             ]
-           ) do
-        {:ok, %{status: status}} when status in 200..299 ->
-          Logger.debug("[RTLS Buffer] #{length(rows)} ubicaciones sincronizadas en Supabase")
+        row_params = [
+          row.id_externo,
+          row.name,
+          row.role,
+          row.lat * 1.0,
+          row.lng * 1.0,
+          row.inside_geofence == true,
+          parse_datetime(row.updated_at)
+        ]
 
-        {:ok, resp} ->
-          Logger.warning("[RTLS Buffer] Respuesta inesperada de Supabase (#{resp.status}): #{inspect(resp.body)}")
+        {tuple_sql, acc ++ row_params}
+      end)
 
-        {:error, reason} ->
-          Logger.error("[RTLS Buffer] Error al sincronizar con Supabase: #{inspect(reason)}")
-      end
+    sql = """
+    INSERT INTO public.locations (id_externo, name, role, lat, lng, inside_geofence, updated_at)
+    VALUES #{Enum.join(placeholders, ", ")}
+    ON CONFLICT (id_externo) DO UPDATE SET
+      name = EXCLUDED.name,
+      role = EXCLUDED.role,
+      lat = EXCLUDED.lat,
+      lng = EXCLUDED.lng,
+      inside_geofence = EXCLUDED.inside_geofence,
+      updated_at = EXCLUDED.updated_at
+    """
+
+    case Postgrex.query(Rtls.DB, sql, params) do
+      {:ok, _res} ->
+        Logger.debug("[RTLS Buffer] #{length(unique_rows)} ubicaciones sincronizadas en PostgreSQL")
+
+      {:error, reason} ->
+        Logger.error("[RTLS Buffer] Error al sincronizar con PostgreSQL: #{inspect(reason)}")
     end
   end
+
+  defp parse_datetime(%DateTime{} = dt), do: dt
+
+  defp parse_datetime(iso) when is_binary(iso) do
+    case DateTime.from_iso8601(iso) do
+      {:ok, dt, _offset} -> dt
+      _ -> DateTime.utc_now()
+    end
+  end
+
+  defp parse_datetime(_), do: DateTime.utc_now()
 end
