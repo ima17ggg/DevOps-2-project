@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-express
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-express
+  template:
+    metadata:
+      labels:
+        app: api-express
+    spec:
+      containers:
+        - name: api-express
+          image: hackatec-backend:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: hackatec-secret
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hackatec-secret
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: hackatec-config
+            - secretRef:
+                name: hackatec-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-express
+spec:
+  selector:
+    app: api-express
+  ports:
+    - protocol: TCP
+      port: 3000
+      targetPort: 3000

@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtls-phoenix
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rtls-phoenix
+  template:
+    metadata:
+      labels:
+        app: rtls-phoenix
+    spec:
+      containers:
+        - name: rtls-phoenix
+          image: hackatec-rtls:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4000
+          env:
+            - name: PORT
+              value: "4000"
+          envFrom:
+            - configMapRef:
+                name: hackatec-config
+            - secretRef:
+                name: hackatec-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rtls-phoenix
+spec:
+  selector:
+    app: rtls-phoenix
+  ports:
+    - protocol: TCP
+      port: 4000
+      targetPort: 4000
