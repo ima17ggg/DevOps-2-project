@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtls-phoenix
+  namespace: hackatec
+  labels:
+    app: rtls-phoenix
+spec:
+  # Se mantiene en 1 replica porque LocationBuffer y PubSub operan en memoria local del nodo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rtls-phoenix
+  template:
+    metadata:
+      labels:
+        app: rtls-phoenix
+    spec:
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-postgres
+          image: hackatec-postgres:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: hackatec-config
+            - secretRef:
+                name: hackatec-secrets
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Esperando a que PostgreSQL este listo..."
+              until pg_isready -h postgres -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do
+                sleep 2
+              done
+              echo "PostgreSQL disponible."
+      containers:
+        - name: rtls-phoenix
+          image: hackatec-phoenix:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4000
+              name: http
+          env:
+            - name: PORT
+              value: "4000"
+          envFrom:
+            - configMapRef:
+                name: hackatec-config
+            - secretRef:
+                name: hackatec-secrets
+          startupProbe:
+            httpGet:
+              path: /api/rtls/health
+              port: 4000
+            failureThreshold: 30
+            periodSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /api/rtls/health
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/rtls/health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rtls-phoenix
+  namespace: hackatec
+  labels:
+    app: rtls-phoenix
+spec:
+  type: ClusterIP
+  selector:
+    app: rtls-phoenix
+  ports:
+    - name: http
+      port: 4000
+      targetPort: 4000

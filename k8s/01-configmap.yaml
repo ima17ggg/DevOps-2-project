@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hackatec-config
+  namespace: hackatec
+data:
+  NODE_ENV: "development"
+  MIX_ENV: "dev"
+  POSTGRES_DB: "hackatec"
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+  PGHOST: "postgres"
+  PGPORT: "5432"
+  PGDATABASE: "hackatec"
+  VITE_API_URL: "http://api-express:3000"
+  VITE_RTLS_HTTP_URL: "http://rtls-phoenix:4000"
+  VITE_RTLS_WS_URL: "ws://rtls-phoenix:4000"

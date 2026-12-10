@@ -6,6 +6,7 @@ export default defineConfig({
     server: {
         port: 5173,
         host: true, // 👈 escucha en todas las interfaces (0.0.0.0) para Docker
+        allowedHosts: true, // 👈 permite acceso por IP de Minikube o Ingress en Kubernetes
         watch: {
             usePolling: true, // 👈 necesario en Windows + Docker para detectar cambios
         },
