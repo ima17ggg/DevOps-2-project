@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Unico comando que el rol de despliegue puede ejecutar",
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "deploy",
+      "inputs": {
+        "timeoutSeconds": "1800",
+        "runCommand": ["bash /opt/hackatec/deploy/deploy.sh"]
+      }
+    }
+  ]
+}
