@@ -3,9 +3,11 @@ import * as TaskManager from 'expo-task-manager'
 import * as Location from 'expo-location'
 
 export const BACKGROUND_LOCATION_TASK = 'RTLS_BACKGROUND_LOCATION_TASK'
+export const SESSION_DURATION_MS = 60 * 60 * 1000 // 60 minutos
 
 export interface EmployeeSession {
   token: string
+  expiresAt?: number
   apiHost: string // ej. "192.168.1.50"
   employee: {
     id_empleado: number
@@ -19,14 +21,49 @@ export interface EmployeeSession {
 }
 
 let currentSession: EmployeeSession | null = null
+let sessionExpiryTimer: ReturnType<typeof setTimeout> | null = null
 let phoenixSocket: Socket | null = null
 let rtlsChannel: Channel | null = null
 
 export function setEmployeeSession(session: EmployeeSession | null) {
-  currentSession = session
+  if (sessionExpiryTimer) {
+    clearTimeout(sessionExpiryTimer)
+    sessionExpiryTimer = null
+  }
+
+  if (!session) {
+    currentSession = null
+    return
+  }
+
+  const resolvedExpiresAt =
+    session.expiresAt && session.expiresAt > Date.now()
+      ? session.expiresAt
+      : Date.now() + SESSION_DURATION_MS
+
+  currentSession = {
+    ...session,
+    expiresAt: resolvedExpiresAt,
+  }
+
+  const remainingMs = Math.max(0, resolvedExpiresAt - Date.now())
+  sessionExpiryTimer = setTimeout(() => {
+    disconnectRtlsSocket()
+    currentSession = null
+    sessionExpiryTimer = null
+  }, remainingMs)
 }
 
 export function getEmployeeSession(): EmployeeSession | null {
+  if (currentSession?.expiresAt && Date.now() >= currentSession.expiresAt) {
+    disconnectRtlsSocket()
+    currentSession = null
+    if (sessionExpiryTimer) {
+      clearTimeout(sessionExpiryTimer)
+      sessionExpiryTimer = null
+    }
+    return null
+  }
   return currentSession
 }
 

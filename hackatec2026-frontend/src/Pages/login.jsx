@@ -9,7 +9,12 @@ export default function Login() {
   const [isLoading, setIsLoading]       = useState(false)
   const [error, setError]               = useState('')
   const navigate  = useNavigate()
-  const { login, isAuthenticated } = useAuth()
+  const {
+    login,
+    isAuthenticated,
+    sessionExpiredMessage,
+    clearSessionExpiredMessage,
+  } = useAuth()
 
   // Si ya tiene sesión activa, redirigir directo al dashboard
   if (isAuthenticated) return <Navigate to="/dashboard" replace />
@@ -45,7 +50,7 @@ export default function Login() {
         return
       }
 
-      login(authenticatedUser)
+      login(authenticatedUser, data?.data?.expiresAt)
       navigate('/dashboard')
     } catch {
       setError('No se pudo conectar con el servidor')
@@ -155,7 +160,11 @@ export default function Login() {
                   autoComplete="email"
                   required
                   value={email}
-                  onChange={(e) => { setEmail(e.target.value); setError('') }}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    setError('')
+                    if (sessionExpiredMessage) clearSessionExpiredMessage()
+                  }}
                   placeholder="correo@planta.com o usuario"
                   className="w-full h-[48px] pl-11 pr-4 bg-white border border-[#c5c6ce] rounded-xl text-[14px] text-[#191c1e] placeholder-[#adb0b7] outline-none transition-all focus:border-[#041632] focus:ring-2 focus:ring-[#041632]/20 hover:border-[#75777e]"
                   aria-required="true"
@@ -190,7 +199,11 @@ export default function Login() {
                   autoComplete="current-password"
                   required
                   value={password}
-                  onChange={(e) => { setPassword(e.target.value); setError('') }}
+                  onChange={(e) => {
+                    setPassword(e.target.value)
+                    setError('')
+                    if (sessionExpiredMessage) clearSessionExpiredMessage()
+                  }}
                   placeholder="••••••••"
                   className="w-full h-[48px] pl-11 pr-12 bg-white border border-[#c5c6ce] rounded-xl text-[14px] text-[#191c1e] placeholder-[#adb0b7] outline-none transition-all focus:border-[#041632] focus:ring-2 focus:ring-[#041632]/20 hover:border-[#75777e]"
                   aria-required="true"
@@ -207,6 +220,20 @@ export default function Login() {
                 </button>
               </div>
             </div>
+
+            {/* ── Aviso de sesión expirada (60 min) ── */}
+            {sessionExpiredMessage && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 px-3 py-2.5 bg-[#fff3e0] border border-[#fc820c]/40 rounded-lg text-[#964900] text-[13px] font-medium"
+              >
+                <span translate="no" className="material-symbols-outlined notranslate text-[16px] flex-shrink-0">
+                  schedule
+                </span>
+                {sessionExpiredMessage}
+              </div>
+            )}
 
             {/* ── Error inline ── */}
             {error && (

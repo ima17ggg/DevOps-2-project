@@ -1,9 +1,13 @@
-export function errorHandler(err, req, res, next) {
+export function errorHandler(err, _req, res, _next) {
   console.error('Error:', err);
 
   const timestamp = new Date().toISOString();
   const statusCode = err.statusCode || 500;
-  let message = err.message || 'Internal server error';
+  const isProd = process.env.NODE_ENV === 'production';
+  const message =
+    statusCode >= 500 && isProd
+      ? 'Internal server error'
+      : err.message || 'Internal server error';
 
   // Handle PostgreSQL constraint & format errors
   if (err.code === '23505') {

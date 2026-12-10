@@ -78,7 +78,7 @@ services:
       dockerfile: dockerfile
     container_name: rtls-frontend
     ports:
-      - "64190:64190"
+      - "5173:5173"
     environment:
       - VITE_API_URL=http://api-express:3000
       - VITE_RTLS_HTTP_URL=http://rtls-phoenix:4000

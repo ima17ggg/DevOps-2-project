@@ -42,6 +42,7 @@ export default function LoginScreen() {
 
       setEmployeeSession({
         token: json.data.token,
+        expiresAt: json.data.expiresAt,
         apiHost: apiHost.trim() || 'localhost',
         employee: json.data.employee,
       })

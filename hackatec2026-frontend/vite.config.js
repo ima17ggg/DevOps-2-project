@@ -1,10 +1,10 @@
-import { defineConfig } from 'vite';
 import plugin from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
 
 export default defineConfig({
     plugins: [plugin()],
     server: {
-        port: 64190,
+        port: 5173,
         host: true, // 👈 escucha en todas las interfaces (0.0.0.0) para Docker
         watch: {
             usePolling: true, // 👈 necesario en Windows + Docker para detectar cambios

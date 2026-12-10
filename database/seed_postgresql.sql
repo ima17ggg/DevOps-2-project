@@ -5,6 +5,8 @@
 
 BEGIN;
 
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
 -- 1. Roles base del sistema
 INSERT INTO public.roles (id_rol, nombre, descripcion) VALUES
   (1, 'Empleado', 'Empleado Operativo'),
@@ -24,10 +26,17 @@ INSERT INTO public.plantas (
 )
 ON CONFLICT (id_planta) DO NOTHING;
 
--- 3. Usuario administrador inicial para acceso inmediato en entorno local / contenedor
+-- 3. Usuario administrador inicial con contraseña hasheada con bcrypt (factor 12)
 INSERT INTO public.usuarios (email, "Password", id_rol, activo) VALUES
-  ('admin@hackatec.com', 'admin123', 3, true)
+  ('admin@hackatec.com', crypt('admin123', gen_salt('bf', 12)), 3, true)
 ON CONFLICT (email) DO NOTHING;
+
+-- Migrar cualquier contraseña existente en texto plano a bcrypt
+UPDATE public.usuarios
+SET "Password" = crypt("Password", gen_salt('bf', 12))
+WHERE "Password" IS NOT NULL
+  AND "Password" <> ''
+  AND "Password" !~ '^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$';
 
 -- 4. Sincronizar secuencias de identidad
 SELECT setval(pg_get_serial_sequence('public.roles', 'id_rol'), COALESCE((SELECT MAX(id_rol) FROM public.roles), 1), true);
