@@ -1,0 +1,18 @@
+{$DOMAIN} {
+	encode gzip
+
+	handle /api/rtls/* {
+		reverse_proxy rtls-phoenix:4000
+	}
+	handle /socket/* {
+		reverse_proxy rtls-phoenix:4000
+	}
+	handle /api/* {
+		reverse_proxy api-express:3000
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,220 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hackatec
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 5Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: caddy-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: hackatec-postgres:__TAG__
+          imagePullPolicy: Never
+          env:
+            - {name: POSTGRES_DB, value: hackatec}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: POSTGRES_PASSWORD}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres, -d, hackatec]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-express
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api-express}
+  template:
+    metadata:
+      labels: {app: api-express}
+    spec:
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-postgres
+          image: hackatec-postgres:__TAG__
+          imagePullPolicy: Never
+          command: [sh, -c, 'until pg_isready -h postgres; do sleep 2; done']
+      containers:
+        - name: api-express
+          image: hackatec-backend:__TAG__
+          imagePullPolicy: Never
+          command: [node, src/server.js]
+          env:
+            - {name: NODE_ENV, value: production}
+            - {name: PORT, value: "3000"}
+            - name: DOMAIN
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: DOMAIN}
+            - {name: CORS_ORIGINS, value: "https://$(DOMAIN)"}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: POSTGRES_PASSWORD}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: JWT_SECRET}
+            - name: DATABASE_URL
+              value: postgresql://postgres:$(POSTGRES_PASSWORD)@postgres:5432/hackatec
+          readinessProbe:
+            httpGet: {path: /health, port: 3000}
+          livenessProbe:
+            httpGet: {path: /health, port: 3000}
+            initialDelaySeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-express
+spec:
+  selector: {app: api-express}
+  ports:
+    - port: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtls-phoenix
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rtls-phoenix}
+  template:
+    metadata:
+      labels: {app: rtls-phoenix}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: rtls-phoenix
+          image: hackatec-phoenix:__TAG__
+          imagePullPolicy: Never
+          env:
+            - {name: PORT, value: "4000"}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: POSTGRES_PASSWORD}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: JWT_SECRET}
+            - name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: SECRET_KEY_BASE}
+            - name: DATABASE_URL
+              value: postgresql://postgres:$(POSTGRES_PASSWORD)@postgres:5432/hackatec
+          readinessProbe:
+            httpGet: {path: /api/rtls/health, port: 4000}
+          livenessProbe:
+            httpGet: {path: /api/rtls/health, port: 4000}
+            initialDelaySeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rtls-phoenix
+spec:
+  selector: {app: rtls-phoenix}
+  ports:
+    - port: 4000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: web
+          image: hackatec-web:__TAG__
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 80
+            - containerPort: 443
+          env:
+            - name: DOMAIN
+              valueFrom:
+                secretKeyRef: {name: hackatec-secrets, key: DOMAIN}
+          readinessProbe:
+            tcpSocket: {port: 443}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/caddy}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          configMap: {name: caddyfile}
+        - name: data
+          persistentVolumeClaim: {claimName: caddy-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: LoadBalancer
+  selector: {app: web}
+  ports:
+    - {name: http, port: 80}
+    - {name: https, port: 443}
