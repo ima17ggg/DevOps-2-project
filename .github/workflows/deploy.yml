@@ -1,0 +1,64 @@
+name: Deploy a AWS EC2 (Kubernetes)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: # Permite ejecutarlo manualmente desde la pestaña Actions
+
+# Evita que dos despliegues corran al mismo tiempo en el mismo EC2
+concurrency:
+  group: deploy-ec2-k8s
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Actualizar cluster en EC2
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conectar por SSH a EC2 y desplegar en Kubernetes
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          command_timeout: 20m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            export PATH="$PATH:/usr/local/bin"
+
+            echo "==> [GitHub Actions] Entrando al directorio del proyecto..."
+            PROJECT_DIR="${{ secrets.EC2_PROJECT_DIR }}"
+            PROJECT_DIR="${PROJECT_DIR/#\~/$HOME}"
+            cd "$PROJECT_DIR"
+
+            echo "==> [GitHub Actions] Descargando ultimos cambios de GitHub..."
+            git config core.fileMode false
+            git checkout -- ./k8s/deploy-minikube.sh 2>/dev/null || true
+            git pull origin main
+
+            # Guardar comandos port-forward activos (si los usas para exponer el puerto en EC2)
+            PF_CMDS="$(ps -eo args | grep '[k]ubectl port-forward' || true)"
+
+            echo "==> [GitHub Actions] Ejecutando k8s/deploy-minikube.sh..."
+            sed -i 's/\r$//' ./k8s/deploy-minikube.sh
+            chmod +x ./k8s/deploy-minikube.sh
+            bash ./k8s/deploy-minikube.sh
+
+            # Si habia algun 'kubectl port-forward' corriendo, reconectarlo a los pods nuevos
+            if [ -n "$PF_CMDS" ]; then
+              echo "==> [GitHub Actions] Reconectando kubectl port-forward..."
+              pkill -f "kubectl port-forward" || true
+              sleep 1
+              while IFS= read -r cmd; do
+                [ -z "$cmd" ] && continue
+                echo "  -> Reiniciando: $cmd"
+                nohup $cmd >/tmp/k8s-port-forward.log 2>&1 </dev/null &
+                disown || true
+              done <<< "$PF_CMDS"
+              sleep 2
+            fi
+
+            echo "==> [GitHub Actions] Despliegue finalizado correctamente."
