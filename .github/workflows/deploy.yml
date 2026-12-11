@@ -15,7 +15,7 @@ concurrency:
 permissions:
   id-token: write
   contents: read
-
+#script para despliegue (Job)
 jobs:
   deploy:
     name: Actualizar cluster k3s en EC2
