@@ -113,7 +113,7 @@ export default function Login() {
             <StatBadge icon="directions_car" value="100%" label="Flota en línea" />
           </div>
           <p className="text-[#5a6e8a] text-[12px] mt-2">
-            Plant Alpha-4 · Sistema de Control v2.0
+            Plant Alpha-4 · Sistema de Control prueba devops :>
           </p>
         </div>
       </div>
